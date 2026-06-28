@@ -55,7 +55,7 @@ def per_window_prd_by_method(cc: np.ndarray) -> Dict[str, np.ndarray]:
     return out
 
 
-def save_bar(path: Path, labels: List[str], values: List[float], ylabel: str, title: str) -> None:
+def save_bar(path: Path, labels: List[str], values: List[float], ylabel: str, title: str, ylim: Tuple[float, float] | None = None) -> None:
     fig, ax = plt.subplots(figsize=(8.5, 4.2), dpi=180)
     x = np.arange(len(labels))
     ax.bar(x, values, color=[COLORS.get(l, "#7fb3d5") for l in labels], edgecolor="black", linewidth=0.6)
@@ -64,8 +64,11 @@ def save_bar(path: Path, labels: List[str], values: List[float], ylabel: str, ti
     ax.set_ylabel(ylabel)
     ax.set_title(title)
     ax.grid(axis="y", alpha=0.25)
+    if ylim is not None:
+        ax.set_ylim(*ylim)
+    span = (ylim[1] - ylim[0]) if ylim is not None else max(values)
     for i, v in enumerate(values):
-        ax.text(i, v + max(values) * 0.015, f"{v:.2f}" if v > 1 else f"{v:.3f}", ha="center", va="bottom", fontsize=8)
+        ax.text(i, v + span * 0.015, f"{v:.2f}" if v > 1 else f"{v:.3f}", ha="center", va="bottom", fontsize=8)
     fig.tight_layout()
     fig.savefig(path)
     plt.close(fig)
