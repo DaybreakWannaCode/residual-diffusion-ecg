@@ -1,0 +1,15 @@
+# environments
+.venv/
+.venv_tf/
+
+# caches
+__pycache__/
+*.pyc
+.DS_Store
+.matplotlib-cache/
+
+# large data, checkpoints, generated outputs, and third-party repos
+external_data/
+external_competitors/
+models/
+outputs/
