@@ -5,6 +5,7 @@ import numpy as np
 
 from make_paper_tables_and_figures import COLORS, FIG, METHODS, NPZ, ROOT, save_bar
 from result_io_and_metrics import per_sample_prd
+import plot_style
 
 
 def per_sample_cosine(clean: np.ndarray, pred: np.ndarray) -> np.ndarray:
@@ -31,6 +32,7 @@ def per_sample_snr_improvement(clean: np.ndarray, noisy: np.ndarray, pred: np.nd
 
 
 def main() -> None:
+    plot_style.apply()
     FIG.mkdir(parents=True, exist_ok=True)
     npz = np.load(NPZ, allow_pickle=True)
     clean = np.asarray(npz["test_clean"], dtype=np.float32)

@@ -49,6 +49,26 @@ python3 scripts/evaluate_o2_residual_diffusion.py --checkpoint models/card_diff_
 python3 scripts/evaluate_o2_residual_diffusion.py --checkpoint models/card_diff_o2_w48b12_z010_dct32_endpoint050_t085100_nv1_mps_30k/model_best.pt --npz outputs/deepfilter_trackA_original_train_test_meta.npz --noise_version 2 --split test --steps 1 --k_shot 3 --sampler euler --sampler_start noise --device mps --batch_size 512 --ack_released_test_evaluation --evaluation_log outputs/o2_released_test/released_test_evaluation_log.jsonl --out_json outputs/o2_released_test/o2_released_test_nv2.json --out_md outputs/o2_released_test/o2_released_test_nv2.md --pred_out outputs/o2_released_test/predictions_o2_nv2.npy
 ```
 
+## Reproduce Baseline Training
+
+```bash
+python3 scripts/train_deepfilter_baseline.py --model deepfilter --noise_version 1 --model_dir models/deepfilter_baseline_deepfilter_nv1 --device mps
+python3 scripts/train_deepfilter_baseline.py --model fcn_dae --noise_version 1 --model_dir models/deepfilter_baseline_fcn_dae_nv1 --device mps
+python3 scripts/train_deepfilter_baseline.py --model drnn --noise_version 1 --model_dir models/deepfilter_baseline_drnn_nv1 --min_delta 0.0001 --device mps
+python3 scripts/train_deepfilter_baseline.py --model tcdae --noise_version 1 --model_dir models/deepfilter_baseline_tcdae_nv1 --batch_size 64 --min_delta 0.0001 --device mps
+python3 scripts/train_deepfilter_baseline.py --model deepfilter --noise_version 1 --model_dir models/deepfilter_baseline_deepfilter_8k_nv1 --max_train_rows 8192 --device mps
+```
+
+## Reproduce Released Baseline Evaluation
+
+```bash
+python3 scripts/evaluate_deepfilter_on_released_test.py --checkpoint models/deepfilter_baseline_deepfilter_nv1/model_best.pt --label DeepFilter --noise_versions 1,2 --device mps --batch_size 512 --ack_released_test_evaluation --out_dir outputs/released_test_deepfilter_reference --evaluation_log outputs/released_test_deepfilter_reference/released_test_evaluation_log.jsonl
+python3 scripts/evaluate_deepfilter_on_released_test.py --checkpoint models/deepfilter_baseline_fcn_dae_nv1/model_best.pt --label FCN-DAE --noise_versions 1,2 --device mps --batch_size 512 --ack_released_test_evaluation --out_dir outputs/released_test_fcndae_reference --evaluation_log outputs/released_test_fcndae_reference/released_test_evaluation_log.jsonl
+python3 scripts/evaluate_deepfilter_on_released_test.py --checkpoint models/deepfilter_baseline_drnn_nv1/model_best.pt --label DRNN --noise_versions 1,2 --device mps --batch_size 512 --ack_released_test_evaluation --out_dir outputs/released_test_drnn_reference --evaluation_log outputs/released_test_drnn_reference/released_test_evaluation_log.jsonl
+python3 scripts/evaluate_deepfilter_on_released_test.py --checkpoint models/deepfilter_baseline_tcdae_nv1/model_best.pt --label TCDAE --noise_versions 1,2 --device mps --batch_size 512 --ack_released_test_evaluation --out_dir outputs/released_test_tcdae_reference --evaluation_log outputs/released_test_tcdae_reference/released_test_evaluation_log.jsonl
+python3 scripts/evaluate_deepfilter_on_released_test.py --checkpoint models/deepfilter_baseline_deepfilter_8k_nv1/model_best.pt --label DeepFilter-8k --noise_versions 1,2 --device mps --batch_size 512 --ack_released_test_evaluation --out_dir outputs/released_test_deepfilter8k_reference --evaluation_log outputs/released_test_deepfilter8k_reference/released_test_evaluation_log.jsonl
+```
+
 ## Reproduce Released DeScoD Evaluation
 
 ```bash
@@ -61,10 +81,19 @@ KMP_DUPLICATE_LIB_OK=TRUE python3 scripts/evaluate_descod_on_released_test.py --
 KMP_DUPLICATE_LIB_OK=TRUE python3 scripts/evaluate_fir_proxy_on_released_test.py --out_dir outputs/released_test_fir_proxy
 ```
 
+## Reproduce O2 Ablations
+
+```bash
+python3 scripts/run_o2_ablations.py --device mps --max_updates 8000 --epochs 16
+```
+
 ## Rebuild Tables, Figures, and PDF
 
 ```bash
 KMP_DUPLICATE_LIB_OK=TRUE MPLBACKEND=Agg MPLCONFIGDIR=.matplotlib-cache python3 scripts/make_paper_tables_and_figures.py
+KMP_DUPLICATE_LIB_OK=TRUE MPLBACKEND=Agg MPLCONFIGDIR=.matplotlib-cache python3 scripts/make_metric_comparison_figures.py
+KMP_DUPLICATE_LIB_OK=TRUE MPLBACKEND=Agg MPLCONFIGDIR=.matplotlib-cache python3 scripts/make_ablation_figure.py
+KMP_DUPLICATE_LIB_OK=TRUE MPLBACKEND=Agg MPLCONFIGDIR=.matplotlib-cache python3 scripts/make_prd_tradeoff_figures.py
 cd outputs/manuscript_residual_diffusion_ecg
 /Library/TeX/texbin/latexmk -pdf -interaction=nonstopmode main.tex
 ```
@@ -106,6 +135,36 @@ Important options:
 - `--morphology_dir`, `--failure_plot_dir`: optional figure folders.
 - `--ack_released_test_evaluation`: required when `--split test` is used.
 
+### train_deepfilter_baseline.py
+
+Purpose: train a DeepFilter-zoo baseline on the O2 split.
+
+Important options:
+
+- `--npz`: DeepFilter/DeScoD exported array file.
+- `--noise_version`: noisy-array version to train on.
+- `--model`: `deepfilter`, `fcn_dae`, `drnn`, or `tcdae`.
+- `--model_dir`: directory for model checkpoints.
+- `--val_records_json`: validation-record list.
+- `--max_train_rows`: optional cap on training rows; `0` uses all non-validation rows.
+- `--batch_size`, `--lr`, `--max_epochs`, `--patience`, `--min_delta`: optimizer and early-stopping controls.
+- `--device`: `cpu`, `mps`, or `cuda`.
+
+### evaluate_deepfilter_on_released_test.py
+
+Purpose: evaluate a DeepFilter-zoo baseline on the released test arrays.
+
+Important options:
+
+- `--checkpoint`: saved baseline checkpoint.
+- `--npz`: DeepFilter/DeScoD exported array file.
+- `--noise_versions`: comma-separated list, usually `1,2`.
+- `--device`: inference device.
+- `--batch_size`: inference batch size.
+- `--out_dir`: result directory.
+- `--label`: method label used in tables and figures.
+- `--ack_released_test_evaluation`: required acknowledgement for released test-set evaluation.
+
 ### evaluate_descod_on_released_test.py
 
 Purpose: evaluate released DeScoD checkpoints on the same released test arrays.
@@ -143,3 +202,42 @@ Important behavior:
 - Reads DeScoD predictions from `outputs/released_test_descod_reference`.
 - Writes figures to `outputs/manuscript_residual_diffusion_ecg/figures`.
 - Writes table files under `outputs/manuscript_residual_diffusion_ecg/tables`.
+
+### make_metric_comparison_figures.py
+
+Purpose: generate per-method comparison figures for the secondary metrics.
+
+Important behavior:
+
+- Reads the same released-test predictions as `make_paper_tables_and_figures.py`.
+- Writes SNR-improvement, cosine, SSD, and MAD bar figures to `outputs/manuscript_residual_diffusion_ecg/figures`.
+
+### make_ablation_figure.py
+
+Purpose: generate the O2 component-ablation figure.
+
+Important behavior:
+
+- Reads `outputs/o2_ablations/ablation_summary.json` produced by `run_o2_ablations.py`.
+- Writes `fig_ablations.png` to `outputs/manuscript_residual_diffusion_ecg/figures`.
+
+### make_prd_tradeoff_figures.py
+
+Purpose: generate the quality-versus-cost tradeoff figures.
+
+Important behavior:
+
+- Reads O2, DeScoD, and baseline predictions from `outputs`.
+- Writes `fig_prd_vs_params.png` and `fig_prd_vs_latency.png` to `outputs/manuscript_residual_diffusion_ecg/figures`.
+
+### run_o2_ablations.py
+
+Purpose: train the O2 component ablations under an equal update budget.
+
+Important options:
+
+- `--device`: `cpu`, `mps`, or `cuda`.
+- `--max_updates`: shared update budget for every variant.
+- `--epochs`: epoch cap per variant.
+- `--only`: comma-separated subset of variant names to run.
+- `--out`: ablation-summary output path.

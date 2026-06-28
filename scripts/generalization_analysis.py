@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 from result_io_and_metrics import per_sample_prd  # noqa: E402
 from released_dataset_io import load_role_noise  # noqa: E402
+import plot_style  # noqa: E402
 
 NPZ = ROOT / "outputs/deepfilter_trackA_original_train_test_meta.npz"
 FIG = ROOT / "outputs/manuscript_residual_diffusion_ecg/figures"
@@ -38,6 +39,7 @@ def snr_in_per_window(clean: np.ndarray, noisy: np.ndarray) -> np.ndarray:
 
 
 def main() -> None:
+    plot_style.apply()
     OUT.mkdir(parents=True, exist_ok=True)
     r1 = load_role_noise(NPZ, "test", 1)
     r2 = load_role_noise(NPZ, "test", 2)
@@ -101,14 +103,21 @@ def main() -> None:
     FIG.mkdir(parents=True, exist_ok=True)
     dbs = list(db_rows)
     x = np.arange(len(dbs)); w = 0.38
-    fig, ax = plt.subplots(figsize=(8.5, 4.2), dpi=180)
-    ax.bar(x - w/2, [db_rows[d]["o2_prd"] for d in dbs], w, label="O2 (ours)", color="#1f78b4", edgecolor="black", linewidth=0.5)
-    ax.bar(x + w/2, [db_rows[d]["descod_prd"] for d in dbs], w, label="DeScoD shot5", color="#e66101", edgecolor="black", linewidth=0.5)
-    ax.set_xticks(x); ax.set_xticklabels(dbs, rotation=25, ha="right", fontsize=8)
+    o2_vals = [db_rows[d]["o2_prd"] for d in dbs]
+    de_vals = [db_rows[d]["descod_prd"] for d in dbs]
+    fig, ax = plt.subplots(figsize=(8.6, 4.4))
+    ax.bar(x - w/2, o2_vals, w, label="O2 (ours)", color="#1f78b4", edgecolor="black", linewidth=0.5)
+    ax.bar(x + w/2, de_vals, w, label="DeScoD shot5", color="#e66101", edgecolor="black", linewidth=0.5)
+    ax.set_xticks(x); ax.set_xticklabels(dbs, rotation=20, ha="right")
     ax.set_ylabel("PRD (lower is better)")
     ax.set_title("Generalization across QT source databases (held-out subjects)")
-    ax.legend(frameon=False); ax.grid(axis="y", alpha=0.25)
-    fig.tight_layout(); fig.savefig(FIG / "fig_generalization_source_db.png"); plt.close(fig)
+    ax.legend(); ax.grid(axis="y", alpha=0.35, linewidth=0.6); ax.set_axisbelow(True)
+    top = max(o2_vals + de_vals) * 1.14
+    ax.set_ylim(0, top)
+    for xpos, vals in [(x - w/2, o2_vals), (x + w/2, de_vals)]:
+        for i, v in enumerate(vals):
+            ax.text(xpos[i], v + top * 0.012, f"{v:.1f}", ha="center", va="bottom", fontsize=7.5)
+    fig.tight_layout(); fig.savefig(FIG / "fig_generalization_by_database.png"); plt.close(fig)
 
     print("== Noise shift (trained nv1):  nv1 PRD %.2f  ->  nv2 zero-shot PRD %.2f" % (prd_o2_1.mean(), prd_o2_2.mean()))
     print("== Cross-subject: O2 beats DeScoD on %d/%d held-out records" % (o2_wins, len(per_record)))
@@ -118,7 +127,7 @@ def main() -> None:
     print("== SNR robustness (nv1):")
     for k, v in snr_rows.items():
         print(f"     {k:12s} O2 {v['o2_prd']:6.2f}  DeScoD {v['descod_prd']:6.2f}  (n={v['n']})")
-    print("wrote outputs/generalization/generalization.json and fig_generalization_source_db.png")
+    print("wrote outputs/generalization/generalization.json and fig_generalization_by_database.png")
 
 
 if __name__ == "__main__":

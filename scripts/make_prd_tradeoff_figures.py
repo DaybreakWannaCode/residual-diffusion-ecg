@@ -6,14 +6,18 @@ from pathlib import Path
 
 import numpy as np
 import matplotlib.pyplot as plt
+from matplotlib.lines import Line2D
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from result_io_and_metrics import per_sample_prd  # noqa: E402
 from released_dataset_io import load_role_noise  # noqa: E402
+import plot_style  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 NPZ = ROOT / "outputs/deepfilter_trackA_original_train_test_meta.npz"
 FIG = ROOT / "outputs/manuscript_residual_diffusion_ecg/figures"
+
+COLORS = {"O2 (ours)": "#1f78b4", "DeScoD shot5": "#e66101", "FIR proxy": "#7f7f7f", "IIR": "#999999", "DeepFilter": "#33a02c", "FCN-DAE": "#6a3d9a", "TCDAE": "#1b9e77", "DRNN": "#b15928"}
 
 
 def combined_prd(p1: str, p2: str, cc: np.ndarray) -> float:
@@ -22,7 +26,34 @@ def combined_prd(p1: str, p2: str, cc: np.ndarray) -> float:
     return float(per_sample_prd(cc, np.concatenate([a, b])).mean())
 
 
+def is_ours(label: str) -> bool:
+    return "ours" in label
+
+
+def scatter_tradeoff(pts, xkey: str, xlabel: str, title: str, path: Path) -> None:
+    pts = sorted(pts, key=lambda p: p["prd"])
+    fig, ax = plt.subplots(figsize=(6.6, 4.4))
+    for p in pts:
+        ours = is_ours(p["label"])
+        ax.scatter(p[xkey], p["prd"], s=380 if ours else 120, marker="*" if ours else "o",
+                   color=COLORS.get(p["label"], "#333333"), edgecolor="black", linewidth=0.9, zorder=3)
+    handles = [Line2D([0], [0], marker="*" if is_ours(p["label"]) else "o", linestyle="",
+                      markersize=16 if is_ours(p["label"]) else 9, markerfacecolor=COLORS.get(p["label"], "#333333"),
+                      markeredgecolor="black", markeredgewidth=0.8, label=f"{p['label']} — {p['prd']:.1f} PRD") for p in pts]
+    ax.legend(handles=handles, loc="center left", bbox_to_anchor=(1.02, 0.5), title="Method — combined PRD", alignment="left", borderaxespad=0.0)
+    ax.set_xscale("log")
+    ax.set_xlabel(xlabel)
+    ax.set_ylabel("Combined PRD (lower is better)")
+    ax.set_title(title)
+    ax.grid(True, which="major", alpha=0.35, linewidth=0.6)
+    ax.grid(True, which="minor", alpha=0.15, linewidth=0.4)
+    ax.margins(x=0.14, y=0.14)
+    fig.savefig(path)
+    plt.close(fig)
+
+
 def main() -> None:
+    plot_style.apply()
     c1 = load_role_noise(NPZ, "test", 1)["clean"]
     c2 = load_role_noise(NPZ, "test", 2)["clean"]
     cc = np.concatenate([c1, c2])
@@ -48,36 +79,10 @@ def main() -> None:
         print(f"{label:14s} PRD={prd:.3f} params={params:,} lat={lat}")
 
     FIG.mkdir(parents=True, exist_ok=True)
-    colors = {"O2 (ours)": "#1f78b4", "DeScoD shot5": "#e66101", "FIR proxy": "#7f7f7f", "IIR": "#999999", "DeepFilter": "#33a02c", "FCN-DAE": "#6a3d9a", "TCDAE": "#1b9e77", "DRNN": "#b15928"}
-
-    fig, ax = plt.subplots(figsize=(6.0, 4.2), dpi=180)
-    for p in pts:
-        if p["params"] and p["params"] > 0:
-            ax.scatter(p["params"], p["prd"], s=90, color=colors.get(p["label"], "#333"), edgecolor="black", zorder=3)
-            ax.annotate(f"{p['label']}\n{p['prd']:.1f} PRD", (p["params"], p["prd"]), textcoords="offset points", xytext=(8, 6), fontsize=8)
-    ax.set_xscale("log")
-    ax.set_xlabel("Parameters (log scale)")
-    ax.set_ylabel("Combined PRD (lower is better)")
-    ax.set_title("Quality vs. model size (released test)")
-    ax.grid(alpha=0.25, which="both")
-    fig.tight_layout()
-    fig.savefig(FIG / "fig_pareto_params.png")
-    plt.close(fig)
-
-    fig, ax = plt.subplots(figsize=(6.0, 4.2), dpi=180)
-    for p in pts:
-        if p["lat"]:
-            ax.scatter(p["lat"], p["prd"], s=90, color=colors.get(p["label"], "#333"), edgecolor="black", zorder=3)
-            ax.annotate(f"{p['label']}\n{p['prd']:.1f} PRD", (p["lat"], p["prd"]), textcoords="offset points", xytext=(8, 6), fontsize=8)
-    ax.set_xscale("log")
-    ax.set_xlabel("Inference latency ms / 512-beat window (log scale)")
-    ax.set_ylabel("Combined PRD (lower is better)")
-    ax.set_title("Quality vs. inference latency (released test)")
-    ax.grid(alpha=0.25, which="both")
-    fig.tight_layout()
-    fig.savefig(FIG / "fig_pareto_latency.png")
-    plt.close(fig)
-    print("wrote fig_pareto_params.png, fig_pareto_latency.png")
+    params_pts = [p for p in pts if p["params"] and p["params"] > 0]
+    scatter_tradeoff(params_pts, "params", "Parameters (log scale)", "Quality vs. model size (released test)", FIG / "fig_prd_vs_params.png")
+    scatter_tradeoff(pts, "lat", "Inference latency ms / 512-beat window (log scale)", "Quality vs. inference latency (released test)", FIG / "fig_prd_vs_latency.png")
+    print("wrote fig_prd_vs_params.png, fig_prd_vs_latency.png")
 
 
 if __name__ == "__main__":

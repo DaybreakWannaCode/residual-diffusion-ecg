@@ -10,6 +10,7 @@ import numpy as np
 
 from result_io_and_metrics import per_sample_prd
 from released_dataset_io import load_role_noise
+import plot_style
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -63,12 +64,16 @@ def save_bar(path: Path, labels: List[str], values: List[float], ylabel: str, ti
     ax.set_xticklabels(labels, rotation=25, ha="right", fontsize=8)
     ax.set_ylabel(ylabel)
     ax.set_title(title)
-    ax.grid(axis="y", alpha=0.25)
+    ax.grid(axis="y", alpha=0.35, linewidth=0.6)
+    ax.set_axisbelow(True)
     if ylim is not None:
         ax.set_ylim(*ylim)
+    else:
+        ax.set_ylim(0, max(values) * 1.16)
     span = (ylim[1] - ylim[0]) if ylim is not None else max(values)
     for i, v in enumerate(values):
-        ax.text(i, v + span * 0.015, f"{v:.2f}" if v > 1 else f"{v:.3f}", ha="center", va="bottom", fontsize=8)
+        ax.text(i, v + span * 0.02, f"{v:.2f}" if v > 1 else f"{v:.3f}", ha="center", va="bottom", fontsize=8.5)
+    ax.margins(x=0.02)
     fig.tight_layout()
     fig.savefig(path)
     plt.close(fig)
@@ -79,16 +84,18 @@ def tail_plot(path: Path, prd: Dict[str, np.ndarray], labels: List[str]) -> None
     p95 = [float(np.percentile(prd[l], 95)) for l in labels]
     p99 = [float(np.percentile(prd[l], 99)) for l in labels]
     x = np.arange(len(labels)); width = 0.38
-    fig, ax = plt.subplots(figsize=(7.0, 4.0), dpi=180)
+    fig, ax = plt.subplots(figsize=(7.2, 4.2))
     ax.bar(x - width / 2, p95, width, label="p95", color="#6aaed6", edgecolor="black", linewidth=0.6)
     ax.bar(x + width / 2, p99, width, label="p99", color="#f0a35e", edgecolor="black", linewidth=0.6)
-    ax.set_xticks(x); ax.set_xticklabels(labels, rotation=15, ha="right", fontsize=8)
+    ax.set_xticks(x); ax.set_xticklabels(labels, rotation=20, ha="right")
     ax.set_ylabel("PRD percentile value")
     ax.set_title("Tail PRD on released test set")
-    ax.grid(axis="y", alpha=0.25); ax.legend(frameon=False)
+    ax.grid(axis="y", alpha=0.35, linewidth=0.6); ax.set_axisbelow(True); ax.legend()
+    top = max(p99) * 1.14
+    ax.set_ylim(0, top)
     for xpos, vals in [(x - width / 2, p95), (x + width / 2, p99)]:
         for i, v in enumerate(vals):
-            ax.text(xpos[i], v + 1.5, f"{v:.1f}", ha="center", va="bottom", fontsize=7)
+            ax.text(xpos[i], v + top * 0.012, f"{v:.1f}", ha="center", va="bottom", fontsize=7.5)
     fig.tight_layout(); fig.savefig(path); plt.close(fig)
 
 
@@ -155,6 +162,7 @@ def morphology_panel(path: Path) -> Dict[str, Any]:
 
 
 def main() -> None:
+    plot_style.apply()
     FIG.mkdir(parents=True, exist_ok=True)
     TAB.mkdir(parents=True, exist_ok=True)
     npz = np.load(NPZ, allow_pickle=True)
@@ -169,11 +177,11 @@ def main() -> None:
     iir = prd.get("IIR filter")
     harm_labels = [l for l in labels if l not in ("IIR filter",)]
     if iir is not None:
-        save_bar(FIG / "fig_worse_iir_comparison.png", harm_labels,
+        save_bar(FIG / "fig_harm_rate_vs_iir.png", harm_labels,
                  [float(np.mean(prd[l] > iir)) for l in harm_labels],
                  "Harm rate (fraction worse than IIR)", "Per-window harm rate vs IIR on released test set")
 
-    tail_plot(FIG / "fig_tail_comparison.png", prd, ["O2 (ours)", "DeScoD shot5", "TCDAE", "DeepFilter", "FCN-DAE"])
+    tail_plot(FIG / "fig_tail_prd_comparison.png", prd, ["O2 (ours)", "DeScoD shot5", "TCDAE", "DeepFilter", "FCN-DAE"])
 
     metadata = morphology_panel(FIG / "fig_morphology_examples.png")
     write_json(FIG / "figure_metadata.json", metadata)
