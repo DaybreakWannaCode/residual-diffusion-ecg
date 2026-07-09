@@ -4,6 +4,7 @@ from __future__ import annotations
 import numpy as np
 
 from make_paper_tables_and_figures import COLORS, FIG, METHODS, NPZ, ROOT, save_bar
+from metric_uncertainty import mean_ci95
 from result_io_and_metrics import per_sample_prd
 import plot_style
 
@@ -49,18 +50,27 @@ def main() -> None:
         preds[label] = np.concatenate([np.load(a).astype(np.float32), np.load(b).astype(np.float32)], axis=0)
     labels = [l for l, _, _ in METHODS if l in preds]
 
+    snr_stats = {l: mean_ci95(per_sample_snr_improvement(cc, nn, preds[l])) for l in labels}
+    cos_stats = {l: mean_ci95(per_sample_cosine(cc, preds[l])) for l in labels}
+    ssd_stats = {l: mean_ci95(per_sample_ssd(cc, preds[l])) for l in labels}
+    mad_stats = {l: mean_ci95(per_sample_mad(cc, preds[l])) for l in labels}
+
     save_bar(FIG / "fig_snr_improvement_comparison.png", labels,
-             [float(per_sample_snr_improvement(cc, nn, preds[l]).mean()) for l in labels],
-             "SNR improvement (dB)", "Combined SNR improvement on released test set")
+             [snr_stats[l][0] for l in labels],
+             "SNR improvement (dB)", "Combined SNR improvement on released test set",
+             errors=[snr_stats[l][1] for l in labels])
     save_bar(FIG / "fig_cosine_comparison.png", labels,
-             [float(per_sample_cosine(cc, preds[l]).mean()) for l in labels],
-             "Cosine similarity", "Combined cosine similarity on released test set", ylim=(0.6, 1.0))
+             [cos_stats[l][0] for l in labels],
+             "Cosine similarity", "Combined cosine similarity on released test set", ylim=(0.6, 1.0),
+             errors=[cos_stats[l][1] for l in labels])
     save_bar(FIG / "fig_ssd_comparison.png", labels,
-             [float(per_sample_ssd(cc, preds[l]).mean()) for l in labels],
-             "SSD", "Combined sum of squared differences on released test set")
+             [ssd_stats[l][0] for l in labels],
+             "SSD", "Combined sum of squared differences on released test set",
+             errors=[ssd_stats[l][1] for l in labels])
     save_bar(FIG / "fig_mad_comparison.png", labels,
-             [float(per_sample_mad(cc, preds[l]).mean()) for l in labels],
-             "MAD", "Combined max absolute difference on released test set")
+             [mad_stats[l][0] for l in labels],
+             "MAD", "Combined max absolute difference on released test set",
+             errors=[mad_stats[l][1] for l in labels])
 
     print("methods:", labels)
     for l in labels:

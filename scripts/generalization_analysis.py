@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 from result_io_and_metrics import per_sample_prd  # noqa: E402
 from released_dataset_io import load_role_noise  # noqa: E402
+from metric_uncertainty import mean_ci95  # noqa: E402
 import plot_style  # noqa: E402
 
 NPZ = ROOT / "outputs/deepfilter_trackA_original_train_test_meta.npz"
@@ -84,8 +85,11 @@ def main() -> None:
     db_rows = {}
     for db, members in sorted(by_db.items()):
         idx = np.isin(rr, members)
+        o2_mean, o2_ci = mean_ci95(po[idx])
+        de_mean, de_ci = mean_ci95(pde[idx])
         db_rows[db] = {"records": members, "n_windows": int(idx.sum()),
-                       "o2_prd": float(po[idx].mean()), "descod_prd": float(pde[idx].mean())}
+                       "o2_prd": o2_mean, "o2_prd_ci95": o2_ci,
+                       "descod_prd": de_mean, "descod_prd_ci95": de_ci}
     report["cross_source_database"] = {"n_databases": len(db_rows), "by_database": db_rows}
 
     snr = snr_in_per_window(clean, noisy1)
@@ -105,18 +109,20 @@ def main() -> None:
     x = np.arange(len(dbs)); w = 0.38
     o2_vals = [db_rows[d]["o2_prd"] for d in dbs]
     de_vals = [db_rows[d]["descod_prd"] for d in dbs]
+    o2_err = [db_rows[d]["o2_prd_ci95"] for d in dbs]
+    de_err = [db_rows[d]["descod_prd_ci95"] for d in dbs]
     fig, ax = plt.subplots(figsize=(8.6, 4.4))
-    ax.bar(x - w/2, o2_vals, w, label="O2 (ours)", color="#1f78b4", edgecolor="black", linewidth=0.5)
-    ax.bar(x + w/2, de_vals, w, label="DeScoD shot5", color="#e66101", edgecolor="black", linewidth=0.5)
+    ax.bar(x - w/2, o2_vals, w, yerr=o2_err, capsize=3, label="O2 (ours)", color="#1f78b4", edgecolor="black", linewidth=0.5, error_kw={"elinewidth": 0.9, "capthick": 0.9})
+    ax.bar(x + w/2, de_vals, w, yerr=de_err, capsize=3, label="DeScoD shot5", color="#e66101", edgecolor="black", linewidth=0.5, error_kw={"elinewidth": 0.9, "capthick": 0.9})
     ax.set_xticks(x); ax.set_xticklabels(dbs, rotation=20, ha="right")
     ax.set_ylabel("PRD (lower is better)")
     ax.set_title("Generalization across QT source databases (held-out subjects)")
     ax.legend(); ax.grid(axis="y", alpha=0.35, linewidth=0.6); ax.set_axisbelow(True)
-    top = max(o2_vals + de_vals) * 1.14
+    top = max([v + e for v, e in zip(o2_vals, o2_err)] + [v + e for v, e in zip(de_vals, de_err)]) * 1.14
     ax.set_ylim(0, top)
-    for xpos, vals in [(x - w/2, o2_vals), (x + w/2, de_vals)]:
+    for xpos, vals, errs in [(x - w/2, o2_vals, o2_err), (x + w/2, de_vals, de_err)]:
         for i, v in enumerate(vals):
-            ax.text(xpos[i], v + top * 0.012, f"{v:.1f}", ha="center", va="bottom", fontsize=7.5)
+            ax.text(xpos[i], v + errs[i] + top * 0.012, f"{v:.1f}", ha="center", va="bottom", fontsize=7.5)
     fig.tight_layout(); fig.savefig(FIG / "fig_generalization_by_database.png"); plt.close(fig)
 
     print("== Noise shift (trained nv1):  nv1 PRD %.2f  ->  nv2 zero-shot PRD %.2f" % (prd_o2_1.mean(), prd_o2_2.mean()))

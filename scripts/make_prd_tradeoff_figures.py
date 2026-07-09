@@ -11,6 +11,7 @@ from matplotlib.lines import Line2D
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from result_io_and_metrics import per_sample_prd  # noqa: E402
 from released_dataset_io import load_role_noise  # noqa: E402
+from metric_uncertainty import mean_ci95  # noqa: E402
 import plot_style  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -20,10 +21,10 @@ FIG = ROOT / "outputs/manuscript_residual_diffusion_ecg/figures"
 COLORS = {"O2 (ours)": "#1f78b4", "DeScoD shot5": "#e66101", "FIR proxy": "#7f7f7f", "IIR": "#999999", "DeepFilter": "#33a02c", "FCN-DAE": "#6a3d9a", "TCDAE": "#1b9e77", "DRNN": "#b15928"}
 
 
-def combined_prd(p1: str, p2: str, cc: np.ndarray) -> float:
+def combined_prd(p1: str, p2: str, cc: np.ndarray) -> tuple[float, float]:
     a = np.load(p1).astype(np.float32)
     b = np.load(p2).astype(np.float32)
-    return float(per_sample_prd(cc, np.concatenate([a, b])).mean())
+    return mean_ci95(per_sample_prd(cc, np.concatenate([a, b])))
 
 
 def is_ours(label: str) -> bool:
@@ -35,6 +36,16 @@ def scatter_tradeoff(pts, xkey: str, xlabel: str, title: str, path: Path) -> Non
     fig, ax = plt.subplots(figsize=(6.6, 4.4))
     for p in pts:
         ours = is_ours(p["label"])
+        ax.errorbar(
+            p[xkey],
+            p["prd"],
+            yerr=p.get("prd_ci95", 0.0),
+            fmt="none",
+            ecolor="black",
+            elinewidth=0.9,
+            capsize=3,
+            zorder=2,
+        )
         ax.scatter(p[xkey], p["prd"], s=380 if ours else 120, marker="*" if ours else "o",
                    color=COLORS.get(p["label"], "#333333"), edgecolor="black", linewidth=0.9, zorder=3)
     handles = [Line2D([0], [0], marker="*" if is_ours(p["label"]) else "o", linestyle="",
@@ -74,9 +85,9 @@ def main() -> None:
         if not (ROOT / p1).exists() or not (ROOT / p2).exists():
             print(f"skip {label}: predictions not found yet")
             continue
-        prd = combined_prd(str(ROOT / p1), str(ROOT / p2), cc)
-        pts.append({"label": label, "params": params, "lat": lat, "prd": prd})
-        print(f"{label:14s} PRD={prd:.3f} params={params:,} lat={lat}")
+        prd, prd_ci = combined_prd(str(ROOT / p1), str(ROOT / p2), cc)
+        pts.append({"label": label, "params": params, "lat": lat, "prd": prd, "prd_ci95": prd_ci})
+        print(f"{label:14s} PRD={prd:.3f} +/- {prd_ci:.3f} params={params:,} lat={lat}")
 
     FIG.mkdir(parents=True, exist_ok=True)
     params_pts = [p for p in pts if p["params"] and p["params"] > 0]

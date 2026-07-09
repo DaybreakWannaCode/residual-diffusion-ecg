@@ -10,6 +10,7 @@ import numpy as np
 
 from result_io_and_metrics import per_sample_prd
 from released_dataset_io import load_role_noise
+from metric_uncertainty import mean_ci95, percentile_bootstrap_ci95, proportion_ci95
 import plot_style
 
 
@@ -56,10 +57,27 @@ def per_window_prd_by_method(cc: np.ndarray) -> Dict[str, np.ndarray]:
     return out
 
 
-def save_bar(path: Path, labels: List[str], values: List[float], ylabel: str, title: str, ylim: Tuple[float, float] | None = None) -> None:
+def save_bar(
+    path: Path,
+    labels: List[str],
+    values: List[float],
+    ylabel: str,
+    title: str,
+    ylim: Tuple[float, float] | None = None,
+    errors: List[float] | None = None,
+) -> None:
     fig, ax = plt.subplots(figsize=(8.5, 4.2), dpi=180)
     x = np.arange(len(labels))
-    ax.bar(x, values, color=[COLORS.get(l, "#7fb3d5") for l in labels], edgecolor="black", linewidth=0.6)
+    ax.bar(
+        x,
+        values,
+        yerr=errors,
+        capsize=4 if errors is not None else 0,
+        color=[COLORS.get(l, "#7fb3d5") for l in labels],
+        edgecolor="black",
+        linewidth=0.6,
+        error_kw={"elinewidth": 1.0, "capthick": 1.0},
+    )
     ax.set_xticks(x)
     ax.set_xticklabels(labels, rotation=25, ha="right", fontsize=8)
     ax.set_ylabel(ylabel)
@@ -69,10 +87,12 @@ def save_bar(path: Path, labels: List[str], values: List[float], ylabel: str, ti
     if ylim is not None:
         ax.set_ylim(*ylim)
     else:
-        ax.set_ylim(0, max(values) * 1.16)
+        top = max(v + (errors[i] if errors is not None else 0.0) for i, v in enumerate(values))
+        ax.set_ylim(0, top * 1.16 if top > 0 else 1.0)
     span = (ylim[1] - ylim[0]) if ylim is not None else max(values)
     for i, v in enumerate(values):
-        ax.text(i, v + span * 0.02, f"{v:.2f}" if v > 1 else f"{v:.3f}", ha="center", va="bottom", fontsize=8.5)
+        e = errors[i] if errors is not None else 0.0
+        ax.text(i, v + e + span * 0.02, f"{v:.2f}" if v > 1 else f"{v:.3f}", ha="center", va="bottom", fontsize=8.5)
     ax.margins(x=0.02)
     fig.tight_layout()
     fig.savefig(path)
@@ -81,17 +101,21 @@ def save_bar(path: Path, labels: List[str], values: List[float], ylabel: str, ti
 
 def tail_plot(path: Path, prd: Dict[str, np.ndarray], labels: List[str]) -> None:
     labels = [l for l in labels if l in prd]
-    p95 = [float(np.percentile(prd[l], 95)) for l in labels]
-    p99 = [float(np.percentile(prd[l], 99)) for l in labels]
+    p95_rows = [percentile_bootstrap_ci95(prd[l], 95, seed=20260630 + i) for i, l in enumerate(labels)]
+    p99_rows = [percentile_bootstrap_ci95(prd[l], 99, seed=20260730 + i) for i, l in enumerate(labels)]
+    p95 = [row[0] for row in p95_rows]
+    p99 = [row[0] for row in p99_rows]
+    p95_err = np.asarray([[row[1] for row in p95_rows], [row[2] for row in p95_rows]], dtype=np.float64)
+    p99_err = np.asarray([[row[1] for row in p99_rows], [row[2] for row in p99_rows]], dtype=np.float64)
     x = np.arange(len(labels)); width = 0.38
     fig, ax = plt.subplots(figsize=(7.2, 4.2))
-    ax.bar(x - width / 2, p95, width, label="p95", color="#6aaed6", edgecolor="black", linewidth=0.6)
-    ax.bar(x + width / 2, p99, width, label="p99", color="#f0a35e", edgecolor="black", linewidth=0.6)
+    ax.bar(x - width / 2, p95, width, yerr=p95_err, capsize=3, label="p95", color="#6aaed6", edgecolor="black", linewidth=0.6, error_kw={"elinewidth": 0.9, "capthick": 0.9})
+    ax.bar(x + width / 2, p99, width, yerr=p99_err, capsize=3, label="p99", color="#f0a35e", edgecolor="black", linewidth=0.6, error_kw={"elinewidth": 0.9, "capthick": 0.9})
     ax.set_xticks(x); ax.set_xticklabels(labels, rotation=20, ha="right")
     ax.set_ylabel("PRD percentile value")
     ax.set_title("Tail PRD on released test set")
     ax.grid(axis="y", alpha=0.35, linewidth=0.6); ax.set_axisbelow(True); ax.legend()
-    top = max(p99) * 1.14
+    top = max(v + e for v, e in zip(p99, p99_err[1])) * 1.14
     ax.set_ylim(0, top)
     for xpos, vals in [(x - width / 2, p95), (x + width / 2, p99)]:
         for i, v in enumerate(vals):
@@ -171,31 +195,36 @@ def main() -> None:
     prd = per_window_prd_by_method(cc)
     labels = [l for l, _, _ in METHODS if l in prd]
 
-    save_bar(FIG / "fig_prd_comparison.png", labels, [float(prd[l].mean()) for l in labels],
-             "PRD", "Combined PRD on released test set")
+    prd_stats = {l: mean_ci95(prd[l]) for l in labels}
+    save_bar(FIG / "fig_prd_comparison.png", labels, [prd_stats[l][0] for l in labels],
+             "PRD", "Combined PRD on released test set", errors=[prd_stats[l][1] for l in labels])
 
     iir = prd.get("IIR filter")
     harm_labels = [l for l in labels if l not in ("IIR filter",)]
     if iir is not None:
+        harm_stats = {l: proportion_ci95(prd[l] > iir) for l in harm_labels}
         save_bar(FIG / "fig_harm_rate_vs_iir.png", harm_labels,
-                 [float(np.mean(prd[l] > iir)) for l in harm_labels],
-                 "Harm rate (fraction worse than IIR)", "Per-window harm rate vs IIR on released test set")
+                 [harm_stats[l][0] for l in harm_labels],
+                 "Harm rate (fraction worse than IIR)", "Per-window harm rate vs IIR on released test set",
+                 errors=[harm_stats[l][1] for l in harm_labels])
 
     tail_plot(FIG / "fig_tail_prd_comparison.png", prd, ["O2 (ours)", "DeScoD shot5", "TCDAE", "DeepFilter", "FCN-DAE"])
 
     metadata = morphology_panel(FIG / "fig_morphology_examples.png")
     write_json(FIG / "figure_metadata.json", metadata)
 
-    table = {l: {"combined_prd": float(prd[l].mean()), "p95": float(np.percentile(prd[l], 95)),
+    table = {l: {"combined_prd": prd_stats[l][0], "combined_prd_ci95": prd_stats[l][1], "p95": float(np.percentile(prd[l], 95)),
                  "p99": float(np.percentile(prd[l], 99)),
-                 "harm_rate_vs_iir": (float(np.mean(prd[l] > iir)) if iir is not None else None)} for l in labels}
+                 "harm_rate_vs_iir": (harm_stats[l][0] if iir is not None and l in harm_stats else None),
+                 "harm_rate_vs_iir_ci95": (harm_stats[l][1] if iir is not None and l in harm_stats else None)} for l in labels}
     write_json(TAB / "released_test_metrics.json", table)
     md = ["# Released-test metrics (computed from predictions, shared metric)", "",
-          "| method | combined PRD | p95 | p99 | harm rate vs IIR |", "|---|---:|---:|---:|---:|"]
+          "| method | combined PRD | PRD 95% CI | p95 | p99 | harm rate vs IIR | harm 95% CI |", "|---|---:|---:|---:|---:|---:|---:|"]
     for l in labels:
         t = table[l]
         hr = "n/a" if t["harm_rate_vs_iir"] is None else f"{t['harm_rate_vs_iir']:.4f}"
-        md.append(f"| {l} | {t['combined_prd']:.4f} | {t['p95']:.4f} | {t['p99']:.4f} | {hr} |")
+        hr_ci = "n/a" if t["harm_rate_vs_iir_ci95"] is None else f"{t['harm_rate_vs_iir_ci95']:.4f}"
+        md.append(f"| {l} | {t['combined_prd']:.4f} | {t['combined_prd_ci95']:.4f} | {t['p95']:.4f} | {t['p99']:.4f} | {hr} | {hr_ci} |")
     (TAB / "released_test_metrics.md").write_text("\n".join(md) + "\n", encoding="utf-8")
 
     print(json.dumps({"status": "ok", "methods": labels,
